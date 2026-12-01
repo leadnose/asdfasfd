@@ -97,6 +97,9 @@ canvas#view{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #planner .palette{min-width:0}
 #planner .pal-search{padding:0 10px 8px}
 #planner .pal-search input{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--paper)}
+#planner .pal-ikea{display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 8px}
+#planner .pal-ikea input{flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--paper)}
+#planner .ikea-msg{flex-basis:100%;font-size:12px;color:var(--muted);min-height:1em}
 #planner .cat h3{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:10px 4px 4px}
 #planner .cat .cards{display:flex;flex-direction:column;gap:3px}
 #planner .card{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:center;gap:10px;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:6px;padding:5px 6px;cursor:pointer;touch-action:manipulation}
@@ -118,7 +121,7 @@ canvas#view{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #planner .hh{fill:transparent;stroke:none;cursor:pointer}
 #planner .dim{font-family:var(--font-num);font-weight:500;fill:var(--accent);stroke:var(--paper);paint-order:stroke;stroke-linejoin:round;text-anchor:middle;pointer-events:none}
 @media (max-width:760px){
-#planner .pal-search{display:none}
+#planner .pal-search,#planner .pal-ikea{display:none}
 #planner .cat{display:contents}
 #planner .cat h3{display:none}
 #planner .cat .cards{display:contents}
@@ -182,6 +185,12 @@ body.planning #room{left:calc(62vw + 16px)}
   <aside class="palette" aria-label="Lisää huonekalu">
     <h2>Lisää huonekalu</h2>
     <div class="pal-search"><input id="palSearch" type="search" placeholder="Hae, esim. sänky" aria-label="Hae huonekalua"></div>
+    <form class="pal-ikea" id="ikeaForm" autocomplete="off">
+      <input id="ikeaName" list="ikeaList" type="text" placeholder="IKEA-nimi, esim. KALLAX" aria-label="Lisää IKEA-huonekalu nimellä">
+      <button class="btn" type="submit">Lisää</button>
+      <datalist id="ikeaList"></datalist>
+      <div class="ikea-msg" id="ikeaMsg" role="status"></div>
+    </form>
     <div class="pal-list" id="pal"></div>
   </aside>
   <main>
@@ -275,6 +284,62 @@ var CATS=[
   ["Säilytys",["shelf","bench","toyshelf"]],
   ["Lapset ja muut",["kidtable","stool","rug","plant"]]
 ];
+/* IKEA products by name: type (drawn shape) and size in cm {width, depth}. Sizes are the catalogue's usual variant. */
+var IKEA={
+  "KIVIK":["sofa3",228,95],"EKTORP":["sofa3",218,88],"SÖDERHAMN":["sofa3",192,99],"LANDSKRONA":["sofa3",204,89],"VIMLE":["sofa3",221,98],
+  "FRIHETEN":["sofa3",230,151],"KLIPPAN":["sofa2",180,88],"LILLEHEM":["sofa2",118,81],"STOCKSUND":["sofa2",151,95],"SMÅLANDSMYSLA":["sofa2",160,95],
+  "POÄNG":["armchair",68,82],"STRANDMON":["armchair",82,96],"EKERÖ":["armchair",70,73],"TULLSTA":["armchair",79,77],"KNOPPARP":["sofa2",119,76],
+  "FÄRLÖV":["armchair",82,89],"SANDARED":["armchair",77,89],"KOARP":["armchair",70,79],"VALLENTUNA":["sofa2",113,80],
+  "GRÖNLID":["sofa3",237,104],"FINNALA":["sofa3",260,97],"HEMNES SOHVA":["sofa3",221,88],
+  "STOCKHOLM":["coffee",180,59],"LACK":["coffee",90,55],"LISTERBY":["coffee",90,50],"VITTSJÖ":["coffee",90,50],"HEMNES SOHVAPÖYTÄ":["coffee",118,75],
+  "STRIND":["sidetable",40,40],"BJÖRKSNÄS":["coffee",96,50],"KVISTBRO":["round",30,30],"NESNA":["sidetable",40,40],
+  "BESTÅ":["tvunit",180,40],"LACK TV":["tvunit",160,35],"HEMNES TV":["tvunit",148,47],"KALLAX TV":["tvunit",147,39],"ENETRI":["tvunit",120,32],
+  "MALM":["bed160",176,209],"HEMNES":["bed160",167,208],"NEIDEN":["bed90",97,206],"SONGESAND":["bed160",167,207],"TARVA":["bed90",97,206],
+  "BRIMNES":["bed160",167,207],"HAUGA":["bed160",167,207],"SLATTUM":["bed160",166,206],"NORDLI":["bed160",168,206],"TUFJORD":["bed160",168,214],
+  "SMÅSTAD":["bed90",97,207],"SUNDVIK":["bed70",70,166],"SNIGLAR":["bed70",72,167],"FLISAT":["bed90",100,207],"SLÄKT":["bed90",97,207],
+  "LEIRVIK":["bed160",169,209],"ASKVOLL":["bed160",165,204],"GJÖRA":["bed160",169,208],
+  "LILLÅNGEN":["nightstand",40,35],"MALM YÖPÖYTÄ":["nightstand",40,48],"HEMNES YÖPÖYTÄ":["nightstand",46,35],"SONGESAND YÖPÖYTÄ":["nightstand",42,39],
+  "NORDKISA":["nightstand",40,40],"HAUGA YÖPÖYTÄ":["nightstand",40,38],"BRIMNES YÖPÖYTÄ":["nightstand",39,41],"RAST":["nightstand",44,28],
+  "MICKE":["desk",105,50],"LINNMON":["desk",120,60],"ALEX":["desk",132,58],"BEKANT":["desk",120,80],"GALANT":["desk",160,80],"HEMNES TYÖPÖYTÄ":["desk",155,65],
+  "KALLAX TYÖPÖYTÄ":["desk",147,39],"FREDDE":["desk",140,74],"TROTTEN":["desk",120,70],"IDÅSEN":["desk",160,80],"SKARSTA":["desk",120,70],
+  "LAGKAPTEN":["desk",120,60],"UTESPELARE":["desk",160,80],"BJURSTA":["desk",90,70],
+  "ADDE":["chair",39,47],"INGOLF":["chair",43,52],"NORDVIKEN":["chair",45,53],"TOBIAS":["chair",55,56],"JULES":["chair",50,50],"MARKUS":["chair",62,62],
+  "LÅNGFJÄLL":["chair",67,67],"FLINTAN":["chair",65,65],"STEFAN":["chair",42,49],"TEODORES":["chair",45,53],"KAUSTBY":["chair",44,54],"ODGER":["chair",45,51],
+  "LERHAMN":["chair",42,50],"EKEDALEN":["chair",45,52],"BERNHARD":["chair",50,54],"KLEMMING":["chair",32,32],
+  "INGATORP":["table",155,87],"NORDEN":["table",152,80],"EKEDALEN PÖYTÄ":["table",120,80],"LERHAMN PÖYTÄ":["table",118,74],"MÖCKELBY":["table",235,100],"BJURSTA PÖYTÄ":["table",140,84],
+  "DOCKSTA":["roundtable",103,103],"MELLTORP":["table",125,75],"LISABO":["table",140,78],"TÄRENDÖ":["table",110,67],"STORNÄS":["table",205,100],
+  "VANGSTA":["table",120,75],"EKEDALEN RUOKAPÖYTÄ":["table",180,90],"GAMLARED":["table",114,74],"STENSELE":["table",155,85],"SKOGSTA":["table",235,100],
+  "ANTILOP":["highchair",56,64],"LANGUR":["highchair",60,60],"BLÅMES":["highchair",50,50],
+  "BILLY":["shelf",80,28],"HEMNES KIRJAHYLLY":["shelf",90,37],"KALLAX":["shelf",77,39],"LIATORP":["shelf",96,37],"BROR":["shelf",85,55],
+  "EKET":["shelf",70,35],"IVAR":["shelf",89,30],"BAGGEBO":["shelf",60,30],"LACK HYLLY":["shelf",190,26],"HYLLIS":["shelf",60,27],"FJÄLLBO":["shelf",100,36],
+  "BRIMNES HYLLY":["shelf",78,35],"ASKERSUND":["shelf",80,25],"HAVSTA":["shelf",81,37],"MOSSLANDA":["shelf",55,12],
+  "MALM LIPASTO":["dresser",80,48],"HEMNES LIPASTO":["dresser",108,50],"TARVA LIPASTO":["dresser",82,52],"SONGESAND LIPASTO":["dresser",120,42],
+  "KOPPANG":["dresser",90,48],"RAKKESTAD":["dresser",80,49],"NORDLI LIPASTO":["dresser",120,47],"TYSSEDAL":["dresser",80,40],"HAUGA LIPASTO":["dresser",90,46],
+  "LEKSVIK":["dresser",62,35],"TRYSIL":["dresser",118,45],
+  "PAX":["wardrobe",100,58],"BRIMNES VAATEKAAPPI":["wardrobe",78,47],"HAUGA VAATEKAAPPI":["wardrobe",98,55],"HEMNES VAATEKAAPPI":["wardrobe",120,50],
+  "SONGESAND VAATEKAAPPI":["wardrobe",120,60],"KLEPPSTAD":["wardrobe",117,55],"MALM VAATEKAAPPI":["wardrobe",98,48],"STUVA":["wardrobe",120,50],
+  "SKUBB":["toyshelf",93,34],"TROFAST":["toyshelf",99,44],"KUGGIS":["toyshelf",26,35],"HEMNES LAATIKOSTO":["dresser",85,47],
+  "HEMNES PENKKI":["bench",85,37],"HEMNES KENKÄPENKKI":["bench",85,32],"STÄLL":["bench",79,29],"TJUSIG":["bench",79,32],"BJÖRKSNÄS PENKKI":["bench",122,41],
+  "SKUBB PENKKI":["bench",93,31],"KVISTBRO PENKKI":["bench",100,30],"PINNTORP":["bench",100,38],"LIXHULT":["bench",95,35],"SANDSBERG":["bench",110,40],
+  "MAMMUT":["kidtable",85,60],"FLISAT LASTENPÖYTÄ":["kidtable",83,58],"LATT":["kidtable",55,55],"SUNDVIK LASTENPÖYTÄ":["kidtable",76,50],
+  "FROSTA":["stool",36,36],"BEKVÄM":["stool",50,35],"MARIUS":["stool",32,32],"KYRRE":["stool",35,35],"NISSE":["stool",40,40],
+  "TERJE":["stool",35,35],"LACK JAKKARA":["stool",35,35],"BOSNÄS":["stool",40,40],"JANINGE":["stool",44,44],"SKOGSTA PENKKI":["bench",160,40],
+  "STOCKHOLM MATTO":["rug",170,240],"ADUM":["rug",133,195],"LOHALS":["rug",160,230],"VINDUM":["rug",170,230],"HAMPEN":["rug",133,195],
+  "TÖRSLEV":["rug",133,195],"GÅSER":["rug",140,200],"LANGSTED":["rug",133,195],"STOENSE":["rug",133,195],"TIPHEDE":["rug",155,220],
+  "FICUS":["plant",30,30],"SCHEFFLERA":["plant",26,26],"MONSTERA":["plant",40,40],"SANSEVIERIA":["plant",25,25],"DRACAENA":["plant",33,33],
+  "SMYCKA":["plant",20,20],"FEJKA":["plant",30,30],"FICUS ELASTICA":["plant",28,28],"YUCCA":["plant",35,35],"CHRYSALIDOCARPUS":["plant",30,30]
+};
+// Finds the IKEA product best matching the typed text: exact name, then name prefix, then name contained in the text.
+function ikeaFind(q){
+  q=(q||"").trim().toUpperCase().replace(/\s+/g," ");
+  if(!q)return null;
+  var names=Object.keys(IKEA),i;
+  for(i=0;i<names.length;i++)if(names[i]===q)return names[i];
+  var pre=names.filter(function(k){return k.indexOf(q)===0;}).sort(function(a,b){return a.length-b.length;});
+  if(pre.length)return pre[0];
+  var has=names.filter(function(k){return q.indexOf(k)>=0;}).sort(function(a,b){return b.length-a.length;});
+  return has[0]||null;
+}
 function isRound(it){var k=TYPES[it.t].k;return k==="round"||k==="plant";}
 function sizeText(it){return isRound(it)?"⌀ "+it.w+" cm":it.w+" × "+it.h+" cm";}
 
@@ -548,6 +613,20 @@ var api=window.planner={TYPES:TYPES,K:K,onchange:null,spawn:null};
     }
     items.push(I(t,x,y,0));sel=items.length-1;save();render();
   }
+  var ikeaForm=document.getElementById("ikeaForm"),ikeaName=document.getElementById("ikeaName"),ikeaMsg=document.getElementById("ikeaMsg");
+  document.getElementById("ikeaList").innerHTML=Object.keys(IKEA).sort().map(function(k){return '<option value="'+k+'">';}).join("");
+  ikeaForm.addEventListener("submit",function(e){
+    e.preventDefault();
+    var k=ikeaFind(ikeaName.value);
+    if(!k){ikeaMsg.textContent=ikeaName.value.trim()?"Tuotetta ei löytynyt: "+ikeaName.value.trim()+".":"Kirjoita IKEA-tuotteen nimi.";return;}
+    var P=IKEA[k];
+    snap();
+    var off=(addN++%5)*22,sp=api.spawn?api.spawn():[640,690];
+    items.push(I(P[0],Math.max(40,Math.min(1440,sp[0]+off)),Math.max(40,Math.min(1150,sp[1]+off)),0,P[1],P[2]));
+    sel=items.length-1;save();render();
+    ikeaMsg.textContent="Lisätty: "+k+" ("+P[1]+" × "+P[2]+" cm).";
+    ikeaName.value="";
+  });
   var pd=null,ghost=null,suppress=false;
   pal.addEventListener("pointerdown",function(e){
     var b=e.target.closest("button[data-t]");
