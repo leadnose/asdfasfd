@@ -211,7 +211,7 @@ body.planning #touchBtns{display:none}
 <canvas id="map" width="400" height="324" aria-hidden="true"></canvas>
 <div id="cross"></div>
 <div id="hud">
-  <div class="chip" id="help"><b>WASD</b> liiku · <b>hiiri</b> katso · <b>Shift</b> juokse · <b>Väli</b> hyppää · <b>C</b> kyykky · <b>E</b> ovi · <b>P</b> väri · <b>F</b>/klikkaus maalaa · <b>G</b>/oikea nappi kumoa maali · <b>L</b> lamppu · <b>V</b> valaistus · <b>Tab</b> kalusta · <b>M</b> kartta · <b>Esc</b> vapauta hiiri</div>
+  <div class="chip" id="help"><b>WASD</b> liiku · <b>hiiri</b> katso · <b>Shift</b> juokse · <b>Väli</b> hyppää · <b>C</b> kyykky · <b>E</b> ovi · <b>T</b> tartu huonekaluun · <b>P</b> väri · <b>F</b>/klikkaus maalaa · <b>G</b>/oikea nappi kumoa maali · <b>L</b> lamppu · <b>V</b> valaistus · <b>Tab</b> kalusta · <b>M</b> kartta · <b>Esc</b> vapauta hiiri</div>
   <div id="tools"><button id="planBtn" type="button">Kalusta<kbd>Tab</kbd></button><button id="paintBtn" type="button">Maalaa<kbd>P</kbd></button><button id="lightBtn" type="button">Valaistus<kbd>V</kbd></button></div>
 </div>
 <div id="touchBtns"><button id="btnCrouch" type="button" aria-pressed="false">Kyykky</button><button id="btnJump" type="button">Hyppää</button></div>
@@ -298,6 +298,7 @@ body.planning #touchBtns{display:none}
     <dt>Välilyönti</dt><dd>hyppää, myös huonekalujen päälle</dd>
     <dt>C (pohjassa)</dt><dd>kyykisty</dd>
     <dt>E</dt><dd>avaa tai sulje lähin ovi (tai tähtää oveen ja klikkaa)</dd>
+    <dt>T</dt><dd>tartu huonekaluun, johon tähtäät; kanna se paikalleen ja laske T:llä tai klikkauksella (R kääntää 45° myötäpäivään, Shift+R vastapäivään, rulla hienosäätää)</dd>
     <dt>P</dt><dd>valitse seinämaalin väri</dd>
     <dt>L</dt><dd>sytytä tai sammuta huoneen lamppu</dd>
     <dt>V</dt><dd>valaistus: kellonaika, vuodenaika ja lamput</dd>
@@ -881,6 +882,17 @@ var api=window.planner={TYPES:TYPES,K:K,onchange:null,spawn:null};
     gMe.setAttribute("transform","translate("+n(x)+" "+n(y)+") rotate("+n(deg)+")");
   };
   api.items=function(){return items;};
+  // Moving a piece from the 3D view: grab() starts it (one undo step, piece selected), place() sets position and rotation
+  // on every frame of the carry and saves on the last one. undone: the carry was cancelled, so drop its undo step.
+  api.grab=function(i){if(!items[i])return;snap();sel=i;render();};
+  api.place=function(i,x,y,r,last,undone){
+    var it=items[i];if(!it)return;
+    it.x=Math.max(-10,Math.min(1483,Math.round(x*10)/10));it.y=Math.max(-10,Math.min(1198,Math.round(y*10)/10));
+    it.r=((Math.round(r)%360)+360)%360;
+    if(undone)undoStack.pop();
+    if(last)save();
+    render();
+  };
   // Paint colour of a piece ("#rrggbb", or null for its own colours). Kept on the item as c, so it is saved, duplicated and exported with it.
   api.paintItem=function(i,c){var it=items[i];if(!it)return;if(c)it.c=c;else delete it.c;save();render();};
   api.selected=function(){return sel;};
@@ -1599,14 +1611,62 @@ function syncFurniture(items, sel) {
     var c = Math.cos(rad), sn = Math.sin(rad);
     furnitureBoxes(it).forEach(function (bx) { // [centre x, centre z, half width, half depth, cos, sin, top]
       var lx = (bx[0] + bx[1]) / 2, lz = (bx[2] + bx[3]) / 2;
-      obstacles.push([it.x / K + lx * c - lz * sn, it.y / K + lx * sn + lz * c, (bx[1] - bx[0]) / 2, (bx[3] - bx[2]) / 2, c, sn, bx[4]]);
+      obstacles.push([it.x / K + lx * c - lz * sn, it.y / K + lx * sn + lz * c, (bx[1] - bx[0]) / 2, (bx[3] - bx[2]) / 2, c, sn, bx[4], it]);
     });
   }
   while (fGroups.length > items.length) scene.remove(fGroups.pop());
   var s = items[sel];
-  selBox.visible = !!s && planning;
+  if (carry && items[carry.index] !== carry.item) carry = null; // the plan changed under the carried piece
+  if (carry) s = carry.item;
+  selBox.visible = !!s && (planning || !!carry);
   if (s) { selBox.position.set(s.x / K, 0.03, s.y / K); selBox.rotation.y = -s.r * Math.PI / 180; selBox.scale.set(s.w / 100 + 0.08, 1, s.h / 100 + 0.08); }
 }
+
+/* ---------- carrying furniture in the 3D view ----------
+   T grabs the piece under the crosshair. While carried it keeps its place relative to the player, like something held
+   in front of you: it moves as you walk and swings round you as you turn, but keeps facing the same way in the room.
+   The mouse wheel turns it 5 degrees a notch; R turns it 45 degrees clockwise and Shift+R anticlockwise. */
+var carry = null, GRAB_REACH = 3.5, grabRay = new THREE.Raycaster(), aimCache = { t: 0, hit: null };
+function furnitureUnderCrosshair() { // nearest thing under the crosshair, if it is furniture within reach
+  grabRay.setFromCamera(CENTRE, camera); grabRay.far = GRAB_REACH;
+  var hits = grabRay.intersectObjects(scene.children, true);
+  for (var i = 0; i < hits.length; i++) {
+    var o = hits[i].object;
+    if (!o.isMesh || !o.visible || o === selBox) continue;
+    if (!Array.isArray(o.material) && o.material.transparent) continue;
+    for (var g = o; g; g = g.parent) if (g.userData.furniture !== undefined) { var item = planner.items()[g.userData.furniture]; return item ? { index: g.userData.furniture, item: item } : null; }
+    return null;
+  }
+  return null;
+}
+function aimedFurniture() { // for the on-screen hint; looked up a few times a second, not every frame
+  var now = performance.now();
+  if (now - aimCache.t > 180) { aimCache.t = now; aimCache.hit = furnitureUnderCrosshair(); }
+  return aimCache.hit;
+}
+function grabFurniture() {
+  var hit = furnitureUnderCrosshair();
+  if (!hit) return;
+  var it = hit.item, dx = it.x / K - pos.x, dz = it.y / K - pos.z, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  carry = { index: hit.index, item: it, side: dx * -fz + dz * fx, ahead: dx * fx + dz * fz, r0: it.r, turn: 0, orig: { x: it.x, y: it.y, r: it.r } };
+  planner.grab(hit.index);
+}
+function carryFurniture() {
+  if (!carry) return;
+  var fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  planner.place(carry.index, (pos.x - fz * carry.side + fx * carry.ahead) * K, (pos.z + fx * carry.side + fz * carry.ahead) * K,
+    carry.r0 + carry.turn, false); // it keeps facing the same way in the room; only the wheel turns it
+}
+function dropFurniture(cancel) {
+  if (!carry) return;
+  var c = carry; carry = null; aimCache.t = 0;
+  if (cancel) planner.place(c.index, c.orig.x, c.orig.y, c.orig.r, true, true);
+  else { var it = c.item; planner.place(c.index, it.x, it.y, it.r, true); }
+}
+canvas.addEventListener("wheel", function (e) {
+  if (!carry) return;
+  e.preventDefault(); carry.turn += (e.deltaY > 0 ? 1 : -1) * 5;
+}, { passive: false });
 
 /* ---------- player ---------- */
 var pos = { x: 85 / K, z: 150 / K }, yaw = Math.PI, pitch = 0;
@@ -1628,6 +1688,7 @@ function collide() {
     }
     for (var k = 0; k < obstacles.length; k++) { // furniture: boxes turned by the item's rotation
       var o = obstacles[k], dx = pos.x - o[0], dz = pos.z - o[1], lx = dx * o[4] + dz * o[5], lz = -dx * o[5] + dz * o[4];
+      if (carry && o[7] === carry.item) continue; // the piece in your hands does not block you
       if (feetY >= o[6] - 0.02) continue; // above it: nothing to bump into
       if (Math.abs(lx) > o[2] + RADIUS || Math.abs(lz) > o[3] + RADIUS) continue;
       var qx = Math.max(-o[2], Math.min(o[2], lx)), qz = Math.max(-o[3], Math.min(o[3], lz));
@@ -1649,6 +1710,7 @@ function isTyping(e) { var t = e.target && e.target.tagName; return t === "INPUT
 // Planning mode: the plan editor on the left, the 3D view stays live on the right.
 function setPlanning(on) {
   planning = on; keys = {};
+  if (carry) dropFurniture();
   document.body.classList.toggle("planning", on);
   if (on && document.exitPointerLock) document.exitPointerLock();
   if (on && !started) start(false);
@@ -1663,7 +1725,7 @@ function groundAt() {
   var g = 0;
   for (var k = 0; k < obstacles.length; k++) {
     var o = obstacles[k];
-    if (o[6] <= g || o[6] > feetY + 0.02) continue;
+    if (o[6] <= g || o[6] > feetY + 0.02 || (carry && o[7] === carry.item)) continue;
     var dx = pos.x - o[0], dz = pos.z - o[1];
     if (Math.abs(dx * o[4] + dz * o[5]) <= o[2] && Math.abs(-dx * o[5] + dz * o[4]) <= o[3]) g = o[6];
   }
@@ -1694,6 +1756,8 @@ document.addEventListener("keydown", function (e) {
   if (e.code === "KeyE" && started) toggleDoor();
   if (e.code === "KeyF") shoot();
   if (e.code === "KeyG") undoPaint();
+  if (e.code === "KeyR" && carry) carry.turn += e.shiftKey ? -45 : 45; // clockwise seen from above; Shift turns the other way
+  if (e.code === "KeyT" && started && !planning) { if (carry) dropFurniture(); else grabFurniture(); }
   if (e.code === "KeyP") { openPaint(); return; }
   if (e.code === "KeyL" && started) toggleNearestLamp();
   if (e.code === "KeyV") toggleLightPanel();
@@ -1713,7 +1777,8 @@ document.addEventListener("pointerlockchange", function () { locked = document.p
 var dragging = false, dragMoved = 0;
 canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 canvas.addEventListener("mousedown", function (e) {
-  if (e.button === 2) { undoPaint(); return; } // right button: take back the last paint
+  if (e.button === 2) { if (carry) dropFurniture(true); else undoPaint(); return; } // right button: cancel the carry, or take back the last paint
+  if (e.button === 0 && carry) { dropFurniture(); return; }
   if (e.button !== 0) return;
   if (locked) { shoot(); return; }
   dragging = true; dragMoved = 0;
@@ -1780,6 +1845,8 @@ function drawHud() {
   if (roomEl.textContent !== name) roomEl.textContent = name;
   roomEl.style.display = name ? "" : "none";
   var d = started ? nearestDoor() : null, hint = d ? "<b>E</b>" + (d.open ? "Sulje ovi: " : "Avaa ovi: ") + d.name : "";
+  if (carry) hint = "<b>T</b>Laske: " + planner.TYPES[carry.item.t].n + " · R / Shift+R kääntää 45° · rulla 5° · oikea nappi peruu";
+  else if (started && !planning && !d) { var aimed = aimedFurniture(); if (aimed) hint = "<b>T</b>Tartu: " + planner.TYPES[aimed.item.t].n; }
   if (hintEl.innerHTML !== hint) hintEl.innerHTML = hint;
   hintEl.style.display = hint ? "block" : "none";
   if (!showMap) return;
@@ -1841,6 +1908,7 @@ var last = performance.now();
 function frame(now) {
   var dt = Math.min(0.1, (now - last) / 1000); last = now;
   step(dt / 2); step(dt / 2);
+  carryFurniture();
   advanceLighting(dt);
   assignLamps();
   camera.position.set(pos.x, eyeHeight(), pos.z); camera.rotation.set(pitch, yaw, 0);
@@ -1955,7 +2023,7 @@ syncFurniture(planner.items(), planner.selected());
 window.walk = {
   go: function (px, pz, yawDeg, pitchDeg) { feetY = 0; feetV = 0; pos.x = px / K; pos.z = pz / K; yaw = (yawDeg || 0) * Math.PI / 180; pitch = (pitchDeg || 0) * Math.PI / 180; start(false); },
   doors: DOORS, pos: pos, toggleDoor: toggleDoor, setPlanning: setPlanning, eye: function () { return camera.position.y; },
-  feet: function () { return feetY; }, light: light, applyLighting: function () { applyLighting(); syncLightPanel(); }, sunAt: sunAt, lamps: LAMPS, setLamp: setLamp, pool: lampPool, shoot: shoot, setBrush: setBrush, undoPaint: undoPaint, painted: function () { return painted; }, units: units
+  feet: function () { return feetY; }, light: light, applyLighting: function () { applyLighting(); syncLightPanel(); }, sunAt: sunAt, lamps: LAMPS, setLamp: setLamp, pool: lampPool, shoot: shoot, setBrush: setBrush, undoPaint: undoPaint, grab: grabFurniture, drop: dropFurniture, carrying: function () { return carry; }, painted: function () { return painted; }, units: units
 };
 })();
 </script>
