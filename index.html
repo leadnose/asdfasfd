@@ -192,8 +192,9 @@ body.planning #touchBtns{display:none}
 #lights button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
 #lights #ltClose{border:0;background:none;font-size:20px;line-height:1;padding:2px 6px}
 #ltLamps{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin:0 0 10px}
-#ltLamps label{display:flex;align-items:center;gap:6px;cursor:pointer}
-#ltLamps input{accent-color:var(--accent);margin:0}
+#ltLamps label,#lights .chk{display:flex;align-items:center;gap:6px;cursor:pointer}
+#lights .chk{margin:10px 0 0}
+#ltLamps input,#lights .chk input{accent-color:var(--accent);margin:0}
 #lights :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #planBtn,#paintBtn,#lightBtn{font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 11px;cursor:pointer}
 #planBtn:hover,#paintBtn:hover,#lightBtn:hover{border-color:var(--accent)}
@@ -266,13 +267,14 @@ body.planning #touchBtns{display:none}
     <input type="range" id="ltDay" min="1" max="365" step="1"></div>
   <p id="ltSun"></p>
   <div class="row"><button type="button" id="ltPlayDay" aria-pressed="false">Vuorokausi kulkee</button><button type="button" id="ltPlayYear" aria-pressed="false">Vuosi kulkee</button></div>
+  <label class="chk"><input type="checkbox" id="ltShadows" checked> Varjot</label>
   <h3>Lamput</h3>
   <div id="ltLamps"></div>
   <div class="row"><button type="button" id="ltAllOn">Kaikki päälle</button><button type="button" id="ltAllOff">Kaikki pois</button></div>
 </section>
 <dialog id="paint" aria-labelledby="paintTitle">
   <h2 id="paintTitle">Maali</h2>
-  <p>Valitse väri, tähtää seinään tai huonekaluun ja paina F tai klikkaa. Yhtenäinen seinäpinta tai koko huonekalu maalautuu kerralla. G tai hiiren oikea nappi kumoaa viimeisimmän maalauksen.</p>
+  <p>Valitse väri, tähtää seinään, kattoon tai huonekaluun ja paina F tai klikkaa. Yhtenäinen seinäpinta, huoneen katto tai koko huonekalu maalautuu kerralla. G tai hiiren oikea nappi kumoaa viimeisimmän maalauksen.</p>
   <div id="paintSwatches"></div>
   <div class="row">
     <label for="paintCustom">Oma väri</label><input type="color" id="paintCustom" value="#6f8fa3">
@@ -284,7 +286,7 @@ body.planning #touchBtns{display:none}
   </div>
   <div class="row foot">
     <span id="paintNow"></span><span class="grow"></span>
-    <button type="button" id="paintResetAll">Palauta kaikki seinät</button>
+    <button type="button" id="paintResetAll">Palauta seinät ja katot</button>
     <button type="button" id="paintClose">Sulje</button>
   </div>
 </dialog>
@@ -302,7 +304,7 @@ body.planning #touchBtns{display:none}
     <dt>P</dt><dd>valitse seinämaalin väri</dd>
     <dt>L</dt><dd>sytytä tai sammuta huoneen lamppu</dd>
     <dt>V</dt><dd>valaistus: kellonaika, vuodenaika ja lamput</dd>
-    <dt>F tai klikkaus</dt><dd>maalaa seinä tai huonekalu, johon tähtäät</dd>
+    <dt>F tai klikkaus</dt><dd>maalaa seinä, katto tai huonekalu, johon tähtäät</dd>
     <dt>G tai hiiren oikea nappi</dt><dd>kumoa viimeisin maalaus</dd>
     <dt>Tab</dt><dd>kalusta: lisää, siirrä, käännä ja mitoita huonekaluja pohjapiirroksessa</dd>
     <dt>Kosketusnäyttö</dt><dd>vasen puoli liikkuu, oikea katsoo, napautus avaa oven, hyppy ja kyykky painikkeista</dd>
@@ -918,13 +920,25 @@ scene.background = new THREE.Color(SKY[0] / 255, SKY[1] / 255, SKY[2] / 255);
 var camera = new THREE.PerspectiveCamera(72, 1, 0.05, 400);
 camera.rotation.order = "YXZ";
 
-// Daylight, set by applyLighting() from the time of day and the day of the year. Nothing casts shadows, so daylight
-// is an even ambient level plus soft side light: sunA from the sun's side of the sky, sunB filling in from the opposite
-// side, and bounce shining upwards (light off the floor), which is what keeps ceilings bright by day.
+// Daylight, set by applyLighting() from the time of day and the day of the year. Sky light is an even ambient level
+// plus soft side light without shadows: sunA from the sun's side of the sky, sunB filling in from the opposite side,
+// and bounce shining upwards (light off the floor), which is what keeps ceilings bright by day.
+// Direct sunlight is the beam: it casts shadows, so it only reaches indoors through the window openings.
 var ambient = new THREE.AmbientLight(0xffffff, 2.35); scene.add(ambient);
 var sunA = new THREE.DirectionalLight(0xffffff, 1.6); sunA.position.set(-0.5, 0.8, 0.6); scene.add(sunA);
 var sunB = new THREE.DirectionalLight(0xffffff, 0.9); sunB.position.set(0.6, 0.5, -0.4); scene.add(sunB);
 var bounce = new THREE.DirectionalLight(0xffffff, 0.75); bounce.position.set(0, -1, 0); scene.add(bounce);
+// Shadows are redrawn only when something that casts them has changed (shadowsDirty), not on every frame.
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+var shadowsDirty = true, SUN_C = [5.7, 1.3, 4.6]; // middle of the apartment, metres
+var beam = new THREE.DirectionalLight(0xffffff, 0); beam.castShadow = true;
+(function () {
+  var sh = beam.shadow, size = Math.min(4096, renderer.capabilities.maxTextureSize), c = sh.camera;
+  sh.mapSize.set(size, size); c.left = c.bottom = -8.6; c.right = c.top = 8.6; c.near = 1; c.far = 60; c.updateProjectionMatrix();
+  sh.bias = -0.0004; sh.normalBias = 0.02; sh.radius = 2.5;
+  beam.target.position.set(SUN_C[0], SUN_C[1], SUN_C[2]); scene.add(beam.target); scene.add(beam);
+})();
+function shaded(mesh, cast) { mesh.castShadow = cast !== false; mesh.receiveShadow = true; return mesh; }
 
 /* ---------- lamp zones ----------
    A lamp lights only its own zone: one or two rectangles of floor plan (plan pixels, x0 z0 x1 z1), with edges inside
@@ -1149,16 +1163,21 @@ function wallMaterial(room, nx, nz, tag) {
 
 /* ---------- floors and ceilings ---------- */
 function floorAt(x0, z0, x1, z1, y, mat) { box(x0, z0, x1, z1, y - 0.01, y, mat, { faces: "Y" }); }
-function ceilingAt(x0, z0, x1, z1, y, mat) { box(x0, z0, x1, z1, y, y + 0.01, mat, { faces: "y" }); }
+// unit: name of the paint unit the piece of ceiling belongs to, so each room's ceiling can be painted on its own
+function ceilingAt(x0, z0, x1, z1, y, mat, unit) { box(x0, z0, x1, z1, y, y + 0.01, mat, { faces: "y", batch: unit && "U|ceil|" + unit }); }
 floorAt(2, 0, 1473, 1188, 0, "floor");
 floorAt(204, 10, 375, 194, 0.004, "tileFloor"); floorAt(375, 10, 742, 270, 0.004, "tileFloor"); floorAt(742, 10, 935, 270, 0.004, "tileFloor");
 floorAt(1040, 888, 1473, 1188, 0.004, "balcFloor");
-ceilingAt(2, 0, 1473, 1188, H, "ceil");
-ceilingAt(204, 10, 742, 270, 2.45, "pine");
-ceilingAt(742, 10, 935, 270, 2.2, "sauna");
+// the seams between the rooms' ceilings run inside the walls
+ceilingAt(2, 0, 1012, 428, H, "ceil"); // hidden above the lowered ceilings
+ceilingAt(2, 428, 1012, 1188, H, "ceil", "open"); ceilingAt(1012, 865, 1030, 1188, H, "ceil", "open");
+ceilingAt(1012, 0, 1473, 502, H, "ceil", "master"); ceilingAt(1012, 502, 1473, 865, H, "ceil", "child");
+ceilingAt(1030, 865, 1473, 1188, H, "ceil", "balcony");
+ceilingAt(204, 10, 375, 270, 2.45, "pine", "wc"); ceilingAt(375, 10, 742, 270, 2.45, "pine", "kph");
+ceilingAt(742, 10, 935, 270, 2.2, "sauna", "sauna");
 // lowered ceiling over the hall and the corridor
 [[20, 20, 198, 201], [20, 201, 367, 276], [20, 276, 1005, 435], [875, 435, 1005, 560]].forEach(function (r) {
-  box(r[0], r[1], r[2], r[3], 2.42, H, "ceil", { faces: "XxZzy" });
+  box(r[0], r[1], r[2], r[3], 2.42, H, "ceil", { faces: "XxZzy", batch: "U|ceil|hall" });
 });
 
 /* ---------- windows, radiators ---------- */
@@ -1276,6 +1295,7 @@ Object.keys(batches).forEach(function (key) {
   geo.setIndex(g.i);
   var mesh = new THREE.Mesh(geo, sharedMaterial(g.mat));
   if (MATS[g.mat].opacity) mesh.renderOrder = 2;
+  if (!MATS[g.mat].basic) shaded(mesh, !MATS[g.mat].opacity);
   if (key.indexOf("U|") === 0) { units[key] = { mesh: mesh, orig: mesh.material }; mesh.userData.unit = key; }
   scene.add(mesh);
 });
@@ -1284,13 +1304,14 @@ Object.keys(painted).forEach(applyPaint);
 /* ---------- lighting: sun and lamps ---------- */
 var LIGHT_KEY = "asunto3d-valot-v1", LAT = 60.17 * Math.PI / 180;
 // hour: clock time 0..24; day: day of the year 1..365; lamps: which are on
-var light = { hour: 13, day: 172, lamps: {}, playDay: false, playYear: false };
+var light = { hour: 13, day: 172, lamps: {}, playDay: false, playYear: false, shadows: true };
 try { var savedLight = JSON.parse(localStorage.getItem(LIGHT_KEY)); if (savedLight && typeof savedLight === "object") {
   if (isFinite(savedLight.hour)) light.hour = Math.max(0, Math.min(24, +savedLight.hour));
   if (isFinite(savedLight.day)) light.day = Math.max(1, Math.min(365, Math.round(+savedLight.day)));
   if (savedLight.lamps && typeof savedLight.lamps === "object") light.lamps = savedLight.lamps;
+  if (savedLight.shadows === false) light.shadows = false;
 } } catch (e) {}
-function saveLight() { try { localStorage.setItem(LIGHT_KEY, JSON.stringify({ hour: light.hour, day: light.day, lamps: light.lamps })); } catch (e) {} }
+function saveLight() { try { localStorage.setItem(LIGHT_KEY, JSON.stringify({ hour: light.hour, day: light.day, lamps: light.lamps, shadows: light.shadows })); } catch (e) {} }
 var SOLAR_NOON = 12.33; // clock time of the sun's highest point in Helsinki, standard time, averaged over the year
 // Sun position for Helsinki. Plan "up" is taken as north. Returns elevation and azimuth (from north, clockwise) in radians.
 function sunAt(hour, day) {
@@ -1318,7 +1339,8 @@ var LAMP_POWER = 11; // candela of an ordinary room lamp
 // most from where the player stands (own zone first, then nearest) get one each. With no lamp on, the pool is hidden
 // and the scene renders exactly as cheaply as without lamps.
 var POOL = 4, lampPool = [];
-for (var li = 0; li < POOL; li++) { var pl = new THREE.PointLight(0xffe0b0, 0, 0, 2); pl.visible = false; scene.add(pl); lampPool.push(pl); }
+for (var li = 0; li < POOL; li++) { var pl = new THREE.PointLight(0xffe0b0, 0, 0, 2); pl.visible = false; scene.add(pl); lampPool.push(pl);
+  pl.castShadow = true; pl.shadow.mapSize.set(512, 512); pl.shadow.camera.near = 0.05; pl.shadow.camera.far = 16; pl.shadow.bias = -0.003; pl.shadow.normalBias = 0.03; pl.shadow.radius = 2; }
 (function () {
   var dome = new THREE.SphereGeometry(0.15, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), cord = new THREE.BoxGeometry(0.012, 1, 0.012);
   LAMPS.forEach(function (l) {
@@ -1336,12 +1358,18 @@ function applyLighting() {
   var sun = sunNow = sunAt(light.hour, light.day), deg = sun.el * 180 / Math.PI;
   var d = smooth(-6, 10, deg);                    // daylight 0..1: begins at civil twilight, full once the sun is 10 degrees up
   var warm = Math.max(0, 1 - Math.abs(deg) / 9);  // 1 on the horizon, fading out by 9 degrees either side
-  ambient.intensity = lerp(0.22, 2.35, d); ambient.color.setRGB(lerp(0.55, 1, d), lerp(0.65, 1, d), 1);
+  ambient.intensity = lerp(0.22, 2.15, d); ambient.color.setRGB(lerp(0.55, 1, d), lerp(0.65, 1, d), 1);
   var e = Math.max(sun.el, 0.42), hx = Math.sin(sun.az), hz = -Math.cos(sun.az);
-  sunA.position.set(hx * Math.cos(e), Math.sin(e), hz * Math.cos(e)); sunA.intensity = 1.6 * d;
+  sunA.position.set(hx * Math.cos(e), Math.sin(e), hz * Math.cos(e)); sunA.intensity = 1.25 * d;
   sunA.color.setRGB(1, lerp(1, 0.78, warm), lerp(1, 0.55, warm));
   sunB.position.set(-hx * 0.8, 0.6, -hz * 0.8); sunB.intensity = 0.9 * d;
   bounce.intensity = 0.75 * d;
+  // direct sun: along the true direction of the sun, dimmed and reddened near the horizon
+  var be = Math.max(sun.el, 0.035), bc = Math.cos(be);
+  beam.position.set(SUN_C[0] + hx * bc * 30, SUN_C[1] + Math.sin(be) * 30, SUN_C[2] + hz * bc * 30);
+  beam.intensity = 3.4 * smooth(-0.5, 9, deg); beam.color.setRGB(1, lerp(0.97, 0.66, warm), lerp(0.9, 0.36, warm));
+  beam.visible = beam.castShadow = light.shadows;
+  shadowsDirty = true;
   scene.background.copy(NIGHT_SKY).lerp(DAY_SKY, d).lerp(DUSK_SKY, warm * 0.35 * smooth(-8, -1, deg));
   var out = lerp(0.045, 1, d);
   OUTDOOR.forEach(function (k) { sharedMaterial(k).color.setRGB(out, out * lerp(1, 0.86, warm), out * lerp(1.25 - 0.25 * d, 0.7, warm)); });
@@ -1360,9 +1388,11 @@ function assignLamps() {
   var lit = LAMPS.filter(function (l) { return light.lamps[l.id]; }).map(function (l) {
     return { l: l, rank: Math.hypot(l.p[0] - x, l.p[1] - z) + (l.zone === here ? 0 : 5000) };
   }).sort(function (a, b) { return a.rank - b.rank; });
+  var sig = lit.slice(0, POOL).map(function (o) { return o.l.id; }).join() + light.shadows;
+  if (sig !== assignLamps.sig) { assignLamps.sig = sig; shadowsDirty = true; }
   lampPool.forEach(function (pl, i) {
     var l = lit[i] && lit[i].l;
-    pl.visible = lit.length > 0;
+    pl.visible = lit.length > 0; pl.castShadow = light.shadows;
     pl.intensity = l ? LAMP_POWER * (l.power || 1) : 0;
     if (l) { pl.position.set(l.p[0] / K, l.y - 0.1, l.p[1] / K); pl.color.setHex(l.color || 0xffe0b0); }
   });
@@ -1399,7 +1429,7 @@ var DOORS = [
     if (d.kind === "smoke") mats = material("smoke");
     else { var f = face(d.kind || "door"); mats = [white, white, white, white, f, f]; }
     d.group = new THREE.Group(); d.group.position.set(d.h[0] / K, 0, d.h[1] / K);
-    var leaf = new THREE.Mesh(geo, mats); if (d.kind === "smoke") leaf.renderOrder = 3;
+    var leaf = shaded(new THREE.Mesh(geo, mats), d.kind !== "smoke"); if (d.kind === "smoke") leaf.renderOrder = 3;
     leaf.userData.door = d;
     d.group.add(leaf);
     if (d.kind === "smoke") {
@@ -1487,10 +1517,10 @@ function fmat(k) {
 }
 // Local furniture space in metres: x across the width, z across the depth with the back (or bed head) at -z, y up.
 function fb(g, m, x0, x1, y0, y1, z0, z1) {
-  var o = new THREE.Mesh(UNIT, fmat(m)); o.scale.set(x1 - x0, y1 - y0, z1 - z0); o.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); g.add(o);
+  var o = shaded(new THREE.Mesh(UNIT, fmat(m))); o.scale.set(x1 - x0, y1 - y0, z1 - z0); o.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); g.add(o);
 }
 function fc(g, m, cx, cz, r, y0, y1, geo) {
-  var o = new THREE.Mesh(geo || CYL, fmat(m)); o.scale.set(2 * r, y1 - y0, 2 * r); o.position.set(cx, (y0 + y1) / 2, cz); g.add(o);
+  var o = shaded(new THREE.Mesh(geo || CYL, fmat(m))); o.scale.set(2 * r, y1 - y0, 2 * r); o.position.set(cx, (y0 + y1) / 2, cz); g.add(o);
 }
 function fTable(g, W, D, h, top, leg) {
   var t = Math.min(0.05, W * 0.12, D * 0.12), a = W / 2, b = D / 2;
@@ -1595,17 +1625,40 @@ function furnitureBoxes(it) {
     default: return full({ coffee: 0.42, table: 0.74, bench: 0.45, kidtable: 0.5, wardrobe: 2.0, dresser: 0.8 }[it.t] || 0.5);
   }
 }
+// Contact shadow: a soft dark patch on the floor under each piece. Most indoor light is even sky light that casts no
+// shadow of its own, and without this furniture would look as if it floated. Pieces on legs get a lighter patch.
+var BLOB = (function () {
+  var n = 64, cv = document.createElement("canvas"); cv.width = cv.height = n;
+  var ctx = cv.getContext("2d"), img = ctx.createImageData(n, n);
+  for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+    var ex = smooth(0, 0.36, Math.min(x + 0.5, n - x - 0.5) / (n / 2)), ey = smooth(0, 0.36, Math.min(y + 0.5, n - y - 0.5) / (n / 2));
+    img.data[(y * n + x) * 4 + 3] = 255 * ex * ey;
+  }
+  ctx.putImageData(img, 0, 0);
+  var t = new THREE.CanvasTexture(cv), geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+  function mat(o) { return new THREE.MeshBasicMaterial({ map: t, color: 0x000000, transparent: true, opacity: o, depthWrite: false }); }
+  return { geo: geo, solid: mat(0.42), legs: mat(0.24) };
+})();
+var LEGGED = { desk: 1, chair: 1, high: 1, round: 1 }, LEGGED_TYPE = { coffee: 1, table: 1, bench: 1, kidtable: 1 };
+function contactShadow(it) {
+  var kind = planner.TYPES[it.t].k;
+  if (kind === "rug") return null;
+  var m = new THREE.Mesh(BLOB.geo, LEGGED[kind] || LEGGED_TYPE[it.t] ? BLOB.legs : BLOB.solid);
+  m.scale.set(it.w / 100 + 0.22, 1, it.h / 100 + 0.22); m.position.y = 0.016; m.renderOrder = 1;
+  return m;
+}
 var fGroups = [], obstacles = [], selBox = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(
   [new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 0, -0.5), new THREE.Vector3(0.5, 0, 0.5), new THREE.Vector3(-0.5, 0, 0.5)]),
   new THREE.LineBasicMaterial({ color: 0x1c5bcc }));
 selBox.visible = false; scene.add(selBox);
 function syncFurniture(items, sel) {
-  obstacles = [];
+  obstacles = []; shadowsDirty = true;
   for (var i = 0; i < items.length; i++) {
     var it = items[i], key = it.t + ":" + it.w + ":" + it.h + ":" + (it.c || ""), g = fGroups[i], rad = it.r * Math.PI / 180;
     if (!g || g.userData.key !== key) {
       if (g) scene.remove(g);
       g = fGroups[i] = buildFurniture(it); tint = null; g.userData.key = key; g.userData.furniture = i; scene.add(g);
+      var blob = contactShadow(it); if (blob) g.add(blob);
     }
     g.position.set(it.x / K, 0, it.y / K); g.rotation.y = -rad;
     var c = Math.cos(rad), sn = Math.sin(rad);
@@ -1891,7 +1944,7 @@ function step(dt) {
   }
   DOORS.forEach(function (d) {
     var target = d.open ? 1 : 0;
-    if (d.t !== target) { d.t += Math.sign(target - d.t) * Math.min(Math.abs(target - d.t), dt * 2.6); setDoor(d); }
+    if (d.t !== target) { d.t += Math.sign(target - d.t) * Math.min(Math.abs(target - d.t), dt * 2.6); setDoor(d); shadowsDirty = true; }
   });
   collide();
   var ground = groundAt();
@@ -1912,6 +1965,7 @@ function frame(now) {
   advanceLighting(dt);
   assignLamps();
   camera.position.set(pos.x, eyeHeight(), pos.z); camera.rotation.set(pitch, yaw, 0);
+  if (shadowsDirty) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
   renderer.render(scene, camera);
   drawHud();
   if (planning) planner.setMe(pos.x * K, pos.z * K, -yaw * 180 / Math.PI);
@@ -1943,7 +1997,7 @@ function openPaint() {
   if (document.exitPointerLock) document.exitPointerLock();
   keys = {};
   if (!started) start(false);
-  var all = document.getElementById("paintResetAll"); all.textContent = "Palauta kaikki seinät"; all.removeAttribute("data-armed");
+  var all = document.getElementById("paintResetAll"); all.textContent = "Palauta seinät ja katot"; all.removeAttribute("data-armed");
   paintDlg.showModal();
 }
 swatchBox.addEventListener("click", function (e) { var c = e.target.getAttribute && e.target.getAttribute("data-c"); if (c) { setBrush(c); closePaint(); } });
@@ -1955,7 +2009,7 @@ document.getElementById("paintResetAll").addEventListener("click", function () {
   if (!this.getAttribute("data-armed")) { this.setAttribute("data-armed", "1"); this.textContent = "Vahvista: palauta kaikki"; return; }
   if (Object.keys(painted).length) remember({ all: painted });
   painted = {}; Object.keys(units).forEach(applyPaint); savePaint();
-  this.removeAttribute("data-armed"); this.textContent = "Palauta kaikki seinät";
+  this.removeAttribute("data-armed"); this.textContent = "Palauta seinät ja katot";
 });
 document.getElementById("paintBtn").addEventListener("click", openPaint);
 setBrush(null);
@@ -1985,7 +2039,11 @@ function syncLightPanel() {
   Array.prototype.forEach.call(document.querySelectorAll("#ltLamps input"), function (cb) { cb.checked = !!light.lamps[cb.getAttribute("data-lamp")]; });
   document.getElementById("ltPlayDay").setAttribute("aria-pressed", light.playDay);
   document.getElementById("ltPlayYear").setAttribute("aria-pressed", light.playYear);
+  document.getElementById("ltShadows").checked = light.shadows;
 }
+function setShadows(on) { light.shadows = !!on; BLOB.solid.visible = BLOB.legs.visible = light.shadows; applyLighting(); saveLight(); syncLightPanel(); }
+document.getElementById("ltShadows").addEventListener("change", function (e) { setShadows(e.target.checked); e.target.blur(); });
+BLOB.solid.visible = BLOB.legs.visible = light.shadows;
 function toggleLightPanel(show) {
   var on = show === undefined ? lightPanel.hidden : show;
   lightPanel.hidden = !on;
@@ -2023,7 +2081,7 @@ syncFurniture(planner.items(), planner.selected());
 window.walk = {
   go: function (px, pz, yawDeg, pitchDeg) { feetY = 0; feetV = 0; pos.x = px / K; pos.z = pz / K; yaw = (yawDeg || 0) * Math.PI / 180; pitch = (pitchDeg || 0) * Math.PI / 180; start(false); },
   doors: DOORS, pos: pos, toggleDoor: toggleDoor, setPlanning: setPlanning, eye: function () { return camera.position.y; },
-  feet: function () { return feetY; }, light: light, applyLighting: function () { applyLighting(); syncLightPanel(); }, sunAt: sunAt, lamps: LAMPS, setLamp: setLamp, pool: lampPool, shoot: shoot, setBrush: setBrush, undoPaint: undoPaint, grab: grabFurniture, drop: dropFurniture, carrying: function () { return carry; }, painted: function () { return painted; }, units: units
+  feet: function () { return feetY; }, light: light, applyLighting: function () { applyLighting(); syncLightPanel(); }, sunAt: sunAt, lamps: LAMPS, setLamp: setLamp, setShadows: setShadows, beam: beam, pool: lampPool, shoot: shoot, setBrush: setBrush, undoPaint: undoPaint, grab: grabFurniture, drop: dropFurniture, carrying: function () { return carry; }, painted: function () { return painted; }, units: units
 };
 })();
 </script>
