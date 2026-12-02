@@ -131,7 +131,7 @@ canvas#view{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #planner .me{fill:var(--accent);stroke:var(--paper);stroke-width:3;pointer-events:none}
 body:not(.planning) #planner{display:none}
 body.planning canvas#view{position:fixed;right:0;top:0;width:38vw;height:100%}
-body.planning #help,body.planning #map,body.planning #cross,body.planning #hint,body.planning #planBtn{display:none!important}
+body.planning #help,body.planning #map,body.planning #cross,body.planning #hint,body.planning #tools{display:none!important}
 body.planning #room{left:calc(62vw + 16px)}
 /* import / export dialog */
 #io{width:min(640px,calc(100vw - 32px));border:1px solid #d3d9e1;border-radius:12px;padding:20px 22px;color:var(--ink);font:inherit;font-size:15px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
@@ -150,23 +150,52 @@ body.planning #room{left:calc(62vw + 16px)}
 #io button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 #io :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #io [hidden]{display:none}
-#planBtn{position:fixed;left:16px;top:60px;font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 11px;cursor:pointer}
-#planBtn:hover{border-color:var(--accent)}
-#planBtn kbd,#help kbd{font:inherit;font-size:12px;font-weight:400;border:1px solid currentColor;border-radius:4px;padding:0 5px;margin-left:6px;opacity:.7}
+#touchBtns{position:fixed;right:16px;bottom:16px;display:none;gap:10px}
+#touchBtns button{font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:84px;touch-action:manipulation}
+#touchBtns button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (pointer:coarse){#touchBtns{display:flex}}
+body.planning #touchBtns{display:none}
+/* key hints and tool buttons stack, so the buttons stay below however many lines the hints take */
+#hud{position:fixed;left:16px;top:16px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:calc(100vw - 250px);pointer-events:none}
+#hud #help{position:static;max-width:none}
+#tools{display:flex;gap:8px;pointer-events:auto}
+#cross.paint{width:12px;height:12px;margin:-6px 0 0 -6px;box-shadow:0 0 0 2px #fff,0 0 0 3px rgba(0,0,0,.55)}
+#cross.erase{width:12px;height:12px;margin:-6px 0 0 -6px;background:repeating-linear-gradient(45deg,#fff 0 2px,#777 2px 4px);box-shadow:0 0 0 2px #fff,0 0 0 3px rgba(0,0,0,.55)}
+#paint{width:min(460px,calc(100vw - 32px));border:1px solid #d3d9e1;border-radius:12px;padding:20px 22px;color:var(--ink);font:inherit;font-size:15px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+#paint::backdrop{background:rgba(20,26,36,.35)}
+#paint h2{font-size:18px;margin:0 0 6px}
+#paint p{margin:0 0 14px;color:#4a5566}
+#paintSwatches{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin:0 0 14px}
+#paint .sw{aspect-ratio:1;border:1px solid rgba(27,35,48,.3);border-radius:8px;padding:0;cursor:pointer}
+#paint .sw:hover{transform:scale(1.08)}
+#paint [aria-pressed="true"]{outline:3px solid var(--accent);outline-offset:2px}
+#paint .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+#paint .row.foot{margin:16px 0 0;color:#4a5566;font-size:14px}
+#paint .grow{flex:1}
+#paint input[type=color]{width:44px;height:34px;padding:0;border:1px solid #d3d9e1;border-radius:6px;background:#fff;cursor:pointer}
+#paint button:not(.sw){font:inherit;color:inherit;border:1px solid #d3d9e1;background:#fff;border-radius:6px;padding:7px 12px;cursor:pointer}
+#paint button:not(.sw):hover{border-color:var(--accent)}
+#paint :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#planBtn,#paintBtn{font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 11px;cursor:pointer}
+#planBtn:hover,#paintBtn:hover{border-color:var(--accent)}
+#tools kbd,#help kbd{font:inherit;font-size:12px;font-weight:400;border:1px solid currentColor;border-radius:4px;padding:0 5px;margin-left:6px;opacity:.7}
 @media (max-width:900px){
   #planner{width:100vw;border-right:0}
   body.planning canvas#view{width:100vw}
   body.planning #room{display:none!important}
 }
-@media (max-width:640px){#planBtn{top:16px}}
+
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <canvas id="map" width="400" height="324" aria-hidden="true"></canvas>
 <div id="cross"></div>
-<div class="chip" id="help"><b>WASD</b> liiku · <b>hiiri</b> katso · <b>Shift</b> juokse · <b>E</b> ovi · <b>Tab</b> kalusta · <b>M</b> kartta · <b>Esc</b> vapauta hiiri</div>
-<button id="planBtn" type="button">Kalusta<kbd>Tab</kbd></button>
+<div id="hud">
+  <div class="chip" id="help"><b>WASD</b> liiku · <b>hiiri</b> katso · <b>Shift</b> juokse · <b>Väli</b> hyppää · <b>C</b> kyykky · <b>E</b> ovi · <b>P</b> väri · <b>F</b>/klikkaus maalaa · <b>Tab</b> kalusta · <b>M</b> kartta · <b>Esc</b> vapauta hiiri</div>
+  <div id="tools"><button id="planBtn" type="button">Kalusta<kbd>Tab</kbd></button><button id="paintBtn" type="button">Maalaa<kbd>P</kbd></button></div>
+</div>
+<div id="touchBtns"><button id="btnCrouch" type="button" aria-pressed="false">Kyykky</button><button id="btnJump" type="button">Hyppää</button></div>
 <div id="planner">
   <header>
     <h1>Kalusta asunto</h1>
@@ -210,6 +239,24 @@ body.planning #room{left:calc(62vw + 16px)}
     <button type="button" id="ioApply" class="primary">Tuo suunnitelma</button>
   </div>
 </dialog>
+<dialog id="paint" aria-labelledby="paintTitle">
+  <h2 id="paintTitle">Seinämaali</h2>
+  <p>Valitse väri, tähtää seinään ja paina F tai klikkaa. Jokainen yhtenäinen seinäpinta maalautuu kerralla.</p>
+  <div id="paintSwatches"></div>
+  <div class="row">
+    <label for="paintCustom">Oma väri</label><input type="color" id="paintCustom" value="#6f8fa3">
+    <button type="button" id="paintUse">Käytä omaa väriä</button>
+  </div>
+  <div class="row">
+    <button type="button" id="paintErase" aria-pressed="false">Pyyhin: alkuperäinen pinta</button>
+    <button type="button" id="paintNone" aria-pressed="true">Ei maalia</button>
+  </div>
+  <div class="row foot">
+    <span id="paintNow"></span><span class="grow"></span>
+    <button type="button" id="paintResetAll">Palauta kaikki seinät</button>
+    <button type="button" id="paintClose">Sulje</button>
+  </div>
+</dialog>
 <div id="start"><div class="card">
   <h1>Kävele asunnossa</h1>
   <p>3H+K+S, 84 m². Pohja on kalustesuunnittelijan pohjapiirroksesta, pinnat asunnon valokuvista. Asunnossa on oletuskalustus, jota voi muokata.</p>
@@ -217,9 +264,13 @@ body.planning #room{left:calc(62vw + 16px)}
     <dt>W A S D / nuolet</dt><dd>liiku (nuolet vasen/oikea kääntävät)</dd>
     <dt>Hiiri</dt><dd>katso ympärille</dd>
     <dt>Shift</dt><dd>juokse</dd>
-    <dt>E tai klikkaus</dt><dd>avaa tai sulje lähin ovi</dd>
+    <dt>Välilyönti</dt><dd>hyppää, myös huonekalujen päälle</dd>
+    <dt>C (pohjassa)</dt><dd>kyykisty</dd>
+    <dt>E</dt><dd>avaa tai sulje lähin ovi (tai tähtää oveen ja klikkaa)</dd>
+    <dt>P</dt><dd>valitse seinämaalin väri</dd>
+    <dt>F tai klikkaus</dt><dd>maalaa seinä, johon tähtäät</dd>
     <dt>Tab</dt><dd>kalusta: lisää, siirrä, käännä ja mitoita huonekaluja pohjapiirroksessa</dd>
-    <dt>Kosketusnäyttö</dt><dd>vasen puoli liikkuu, oikea katsoo, napautus avaa oven</dd>
+    <dt>Kosketusnäyttö</dt><dd>vasen puoli liikkuu, oikea katsoo, napautus avaa oven, hyppy ja kyykky painikkeista</dd>
   </dl>
   <button type="button">Aloita</button>
 </div></div>
@@ -862,8 +913,9 @@ function material(key) {
 
 /* ---------- geometry batching: every static quad goes into one mesh per material ---------- */
 var batches = {};
-function quad(mat, a, b, c, d, uv) { // corners in metres: bottom-left, bottom-right, top-right, top-left as seen from the front
-  var g = batches[mat] || (batches[mat] = { p: [], n: [], u: [], i: [] }), base = g.p.length / 3;
+// bkey: put the quad in its own batch (own mesh) instead of the shared one for its material; used for paintable walls.
+function quad(mat, a, b, c, d, uv, bkey) { // corners in metres: bottom-left, bottom-right, top-right, top-left as seen from the front
+  var key = bkey || mat, g = batches[key] || (batches[key] = { mat: mat, p: [], n: [], u: [], i: [] }), base = g.p.length / 3;
   var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
   var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz);
   nx /= l; ny /= l; nz /= l;
@@ -882,14 +934,19 @@ function solidBox(x0, z0, x1, z1) { colliders.push([x0 / K, z0 / K, x1 / K, z1 /
 // Box from plan pixels (x, z) and metres (y). faces: which sides to draw, X/x = east/west, Z/z = south/north, Y/y = top/bottom.
 function box(x0, z0, x1, z1, y0, y1, mat, opt) {
   opt = opt || {};
-  var f = opt.faces || "XxZzYy", a = x0 / K, b = x1 / K, c = z0 / K, d = z1 / K;
-  if (f.indexOf("X") >= 0) quad(mat, [b, y0, d], [b, y0, c], [b, y1, c], [b, y1, d]);
-  if (f.indexOf("x") >= 0) quad(mat, [a, y0, c], [a, y0, d], [a, y1, d], [a, y1, c]);
-  if (f.indexOf("Z") >= 0) quad(mat, [a, y0, d], [b, y0, d], [b, y1, d], [a, y1, d]);
-  if (f.indexOf("z") >= 0) quad(mat, [b, y0, c], [a, y0, c], [a, y1, c], [b, y1, c]);
-  if (f.indexOf("Y") >= 0) quad(mat, [a, y1, d], [b, y1, d], [b, y1, c], [a, y1, c]);
-  if (f.indexOf("y") >= 0) quad(mat, [a, y0, c], [b, y0, c], [b, y0, d], [a, y0, d]);
+  var f = opt.faces || "XxZzYy", a = x0 / K, b = x1 / K, c = z0 / K, d = z1 / K, k = opt.batch;
+  if (f.indexOf("X") >= 0) quad(mat, [b, y0, d], [b, y0, c], [b, y1, c], [b, y1, d], null, k);
+  if (f.indexOf("x") >= 0) quad(mat, [a, y0, c], [a, y0, d], [a, y1, d], [a, y1, c], null, k);
+  if (f.indexOf("Z") >= 0) quad(mat, [a, y0, d], [b, y0, d], [b, y1, d], [a, y1, d], null, k);
+  if (f.indexOf("z") >= 0) quad(mat, [b, y0, c], [a, y0, c], [a, y1, c], [b, y1, c], null, k);
+  if (f.indexOf("Y") >= 0) quad(mat, [a, y1, d], [b, y1, d], [b, y1, c], [a, y1, c], null, k);
+  if (f.indexOf("y") >= 0) quad(mat, [a, y0, c], [b, y0, c], [b, y0, d], [a, y0, d], null, k);
   if (opt.collide) solidBox(x0, z0, x1, z1);
+}
+// Full-height box whose four sides can each be painted (the built-in closets and the block in the living room).
+function paintBox(x0, z0, x1, z1) {
+  "XxZz".split("").forEach(function (f) { box(x0, z0, x1, z1, 0, H, "wall", { faces: f, batch: "U|box|" + x0 + "|" + z0 + "|" + f }); });
+  solidBox(x0, z0, x1, z1);
 }
 // Upright picture between two floor points (plan pixels): left and right as the viewer sees it.
 function decal(mat, lx, lz, rx, rz, y0, y1, u0, u1) {
@@ -959,6 +1016,7 @@ function wallMaterial(room, nx, nz, tag) {
   zs = Object.keys(zs).map(Number).sort(function (a, b) { return a - b; });
   function cuts(list, a, b) { return [a].concat(list.filter(function (v) { return v > a && v < b; }), [b]); }
   var BB = 1.6; // baseboard thickness in plan pixels
+  var wallFaces = [];
   solids.forEach(function (s) {
     var cx = cuts(xs, s.x0, s.x1), cz = cuts(zs, s.z0, s.z1);
     for (var i = 0; i < cx.length - 1; i++) for (var j = 0; j < cz.length - 1; j++) {
@@ -968,7 +1026,8 @@ function wallMaterial(room, nx, nz, tag) {
         if (covered(sx, sz, s.y0, s.y1)) return;
         var room = roomAt(sx, sz);
         if (room === "out") return;
-        box(x0, z0, x1, z1, s.y0, s.y1, wallMaterial(room, f[1], f[2], s.tag), { faces: f[0] });
+        wallFaces.push({ b: [x0, z0, x1, z1, s.y0, s.y1], f: f[0], m: wallMaterial(room, f[1], f[2], s.tag), room: room,
+          plane: f[1] ? (f[1] > 0 ? x1 : x0) : (f[2] > 0 ? z1 : z0), t0: f[1] ? z0 : x0, t1: f[1] ? z1 : x1 });
         if (s.y0 === 0 && room === "dry" && !inGap(sx, sz)) {
           if (f[1]) box(f[1] > 0 ? x1 : x0 - BB, z0 - BB, f[1] > 0 ? x1 + BB : x0, z1 + BB, 0, 0.07, "base", { faces: "XxZzY" });
           else box(x0 - BB, f[2] > 0 ? z1 : z0 - BB, x1 + BB, f[2] > 0 ? z1 + BB : z0, 0, 0.07, "base", { faces: "XxZzY" });
@@ -978,6 +1037,18 @@ function wallMaterial(room, nx, nz, tag) {
       if (s.y0 > 0) box(x0, z0, x1, z1, s.y0, s.y1, "wall", { faces: "y" });
     }
     if (s.y0 === 0) solidBox(s.x0, s.z0, s.x1, s.z1);
+  });
+  // Paint units: faces on the same plane, facing the same room, joined into unbroken stretches of wall.
+  // Each stretch becomes one mesh, so it can be repainted on its own. Its id is stable across sessions.
+  var groups = {};
+  wallFaces.forEach(function (w) { var k = w.f + "|" + w.plane + "|" + w.room + "|" + w.m; (groups[k] || (groups[k] = [])).push(w); });
+  Object.keys(groups).forEach(function (k) {
+    var end = -1e9, id = "";
+    groups[k].sort(function (a, b) { return a.t0 - b.t0; }).forEach(function (w) {
+      if (w.t0 > end + 0.01) id = "U|" + k + "|" + w.t0;
+      end = Math.max(end, w.t1);
+      box(w.b[0], w.b[1], w.b[2], w.b[3], w.b[4], w.b[5], w.m, { faces: w.f, batch: id });
+    });
   });
 })();
 
@@ -1016,11 +1087,11 @@ ceilingAt(742, 10, 935, 270, 2.2, "sauna");
 })();
 
 /* ---------- built-in closets ---------- */
-box(942, 20, 1018, 264, 0, H, "wall", { collide: true });  decal("wardrobe", 1018.6, 264, 1018.6, 20, 0, H);
-box(1018, 765, 1148, 843, 0, H, "wall", { collide: true }); decal("wardrobe", 1148, 764.4, 1018, 764.4, 0, H, 0, 0.43);
-box(211, 201, 367, 264, 0, H, "wall", { collide: true });  decal("wardrobe", 211, 264.6, 367, 264.6, 0, H, 0, 0.43);
+paintBox(942, 20, 1018, 264);  decal("wardrobe", 1018.6, 264, 1018.6, 20, 0, H);
+paintBox(1018, 765, 1148, 843); decal("wardrobe", 1148, 764.4, 1018, 764.4, 0, H, 0, 0.43);
+paintBox(211, 201, 367, 264);  decal("wardrobe", 211, 264.6, 367, 264.6, 0, H, 0, 0.43);
 // the block between hall and living room: closets towards the hall, a plain wall towards the living room
-box(488, 435, 875, 530, 0, H, "wall", { collide: true });  decal("wardrobe", 875, 434.4, 488, 434.4, 0, H, 0, 1.5);
+paintBox(488, 435, 875, 530);  decal("wardrobe", 875, 434.4, 488, 434.4, 0, H, 0, 1.5);
 box(486.4, 530, 876.6, 531.6, 0, 0.07, "base", { faces: "XxZY" });
 box(875, 435, 876.6, 530, 0, 0.07, "base", { faces: "XY" }); box(486.4, 435, 488, 530, 0, 0.07, "base", { faces: "xY" });
 
@@ -1093,16 +1164,27 @@ solidBox(1460, 888, 1480, 1190); solidBox(1047, 1178, 1480, 1195);
   quad("ground", [-300, -3, 300], [300, -3, 300], [300, -3, -300], [-300, -3, -300]);
 })();
 
+/* ---------- wall paint ---------- */
+var PAINT_KEY = "asunto3d-seinat-v1", units = {}, painted = {}, paintMats = {}, matCache = {};
+var brush = null; // null: nothing in hand, "erase": back to the original surface, or a colour "#rrggbb"
+try { painted = JSON.parse(localStorage.getItem(PAINT_KEY)) || {}; } catch (e) { painted = {}; }
+function sharedMaterial(key) { return matCache[key] || (matCache[key] = material(key)); }
+function paintMaterial(c) { return paintMats[c] || (paintMats[c] = new THREE.MeshLambertMaterial({ color: new THREE.Color(c) })); }
+function applyPaint(id) { var u = units[id]; if (u) u.mesh.material = /^#[0-9a-f]{6}$/i.test(painted[id] || "") ? paintMaterial(painted[id]) : u.orig; }
+function savePaint() { try { localStorage.setItem(PAINT_KEY, JSON.stringify(painted)); } catch (e) {} }
+
 Object.keys(batches).forEach(function (key) {
   var g = batches[key], geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(g.p, 3));
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(g.n, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(g.u, 2));
   geo.setIndex(g.i);
-  var mesh = new THREE.Mesh(geo, material(key));
-  if (MATS[key].opacity) mesh.renderOrder = 2;
+  var mesh = new THREE.Mesh(geo, sharedMaterial(g.mat));
+  if (MATS[g.mat].opacity) mesh.renderOrder = 2;
+  if (key.indexOf("U|") === 0) { units[key] = { mesh: mesh, orig: mesh.material }; mesh.userData.unit = key; }
   scene.add(mesh);
 });
+Object.keys(painted).forEach(applyPaint);
 
 /* ---------- doors ---------- */
 // hinge, closed end, direction the open leaf points (plan pixels), as drawn in the floor plan
@@ -1128,6 +1210,7 @@ var DOORS = [
     else { var f = face(d.kind || "door"); mats = [white, white, white, white, f, f]; }
     d.group = new THREE.Group(); d.group.position.set(d.h[0] / K, 0, d.h[1] / K);
     var leaf = new THREE.Mesh(geo, mats); if (d.kind === "smoke") leaf.renderOrder = 3;
+    leaf.userData.door = d;
     d.group.add(leaf);
     if (d.kind === "smoke") {
       var knob = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.14), new THREE.MeshLambertMaterial({ color: 0xc8843c }));
@@ -1154,6 +1237,24 @@ function nearestDoor() {
   return best;
 }
 function toggleDoor() { var d = nearestDoor(); if (d) d.open = !d.open; }
+// "Shoot" along the crosshair: a door within reach opens or closes, a wall takes the colour in hand.
+var aim = new THREE.Raycaster(), CENTRE = new THREE.Vector2(0, 0);
+function shoot() {
+  if (!started) return;
+  aim.setFromCamera(CENTRE, camera);
+  var hits = aim.intersectObjects(scene.children, true);
+  for (var i = 0; i < hits.length; i++) {
+    var o = hits[i].object, d = o.userData.door, id = o.userData.unit;
+    if (!o.isMesh || !o.visible) continue;
+    if (d) { if (hits[i].distance < 2.5 && !d.locked) d.open = !d.open; return; }
+    if (!Array.isArray(o.material) && o.material.transparent) continue; // paint flies through glass
+    if (id && brush) {
+      if (brush === "erase") delete painted[id]; else painted[id] = brush;
+      applyPaint(id); savePaint();
+    }
+    return;
+  }
+}
 
 /* ---------- furniture (edited in the planner, see planner.js) ---------- */
 var FCOL = { wood: 0xc9a26b, fabric: 0x868d95, cushion: 0xa2a9b1, white: 0xf3f1eb, linen: 0xece9e2, blanket: 0x9bafc4, dark: 0x25272a,
@@ -1246,6 +1347,29 @@ function buildFurniture(it) {
   }
   return g;
 }
+// What a piece is made of for walking: local boxes [x0, x1, z0, z1, top]. You collide with a box while your feet are
+// below its top and stand on it once they are above, so a sofa has a seat to land on and a backrest that still blocks.
+function furnitureBoxes(it) {
+  var kind = planner.TYPES[it.t].k, W = it.w / 100, D = it.h / 100, a = W / 2, b = D / 2;
+  function full(top) { return [[-a, a, -b, b, top]]; }
+  switch (kind) {
+    case "rug": return [];
+    case "sofa": case "arm":
+      var arm = kind === "sofa" ? Math.min(W * 0.09, 0.2) : W * 0.14, back = D * 0.25;
+      return [[-a, a, -b, b, 0.5], [-a, a, -b, -b + back, 0.82], [-a, -a + arm, -b + back, b, 0.6], [a - arm, a, -b + back, b, 0.6]];
+    case "soft": return full(0.43);
+    case "bed": return [[-a, a, -b, b, 0.56], [-a, a, -b, -b + 0.05, 0.95]];
+    case "desk": return full(0.74);
+    case "chair": return [[-a, a, -b, b, 0.46], [-a, a, -b, -b + 0.04, 0.88]];
+    case "high": return [[-a, a, -b, b, 0.56], [-a, a, -b, -b + 0.04, 0.95]];
+    case "tv": return [[-a, a, -b, b, 0.45], [-W * 0.36, W * 0.36, -0.02, 0.02, 0.54 + W * 0.72 * 0.5625]];
+    case "shelf": return full(2.0);
+    case "shelf3": return full(0.6);
+    case "round": return full(ROUND_H[it.t] || 0.5);
+    case "plant": return full(1.15);
+    default: return full({ coffee: 0.42, table: 0.74, bench: 0.45, kidtable: 0.5, wardrobe: 2.0, dresser: 0.8 }[it.t] || 0.5);
+  }
+}
 var fGroups = [], obstacles = [], selBox = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(
   [new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 0, -0.5), new THREE.Vector3(0.5, 0, 0.5), new THREE.Vector3(-0.5, 0, 0.5)]),
   new THREE.LineBasicMaterial({ color: 0x1c5bcc }));
@@ -1259,7 +1383,11 @@ function syncFurniture(items, sel) {
       g = fGroups[i] = buildFurniture(it); g.userData.key = key; scene.add(g);
     }
     g.position.set(it.x / K, 0, it.y / K); g.rotation.y = -rad;
-    if (planner.TYPES[it.t].k !== "rug") obstacles.push([it.x / K, it.y / K, it.w / 200, it.h / 200, Math.cos(rad), Math.sin(rad)]);
+    var c = Math.cos(rad), sn = Math.sin(rad);
+    furnitureBoxes(it).forEach(function (bx) { // [centre x, centre z, half width, half depth, cos, sin, top]
+      var lx = (bx[0] + bx[1]) / 2, lz = (bx[2] + bx[3]) / 2;
+      obstacles.push([it.x / K + lx * c - lz * sn, it.y / K + lx * sn + lz * c, (bx[1] - bx[0]) / 2, (bx[3] - bx[2]) / 2, c, sn, bx[4]]);
+    });
   }
   while (fGroups.length > items.length) scene.remove(fGroups.pop());
   var s = items[sel];
@@ -1287,6 +1415,7 @@ function collide() {
     }
     for (var k = 0; k < obstacles.length; k++) { // furniture: boxes turned by the item's rotation
       var o = obstacles[k], dx = pos.x - o[0], dz = pos.z - o[1], lx = dx * o[4] + dz * o[5], lz = -dx * o[5] + dz * o[4];
+      if (feetY >= o[6] - 0.02) continue; // above it: nothing to bump into
       if (Math.abs(lx) > o[2] + RADIUS || Math.abs(lz) > o[3] + RADIUS) continue;
       var qx = Math.max(-o[2], Math.min(o[2], lx)), qz = Math.max(-o[3], Math.min(o[3], lz));
       if (qx === lx && qz === lz) { // inside: leave through the nearest side
@@ -1313,6 +1442,29 @@ function setPlanning(on) {
   resize(); planner.refresh();
 }
 var touchMove = null, touchLook = null, moveVec = [0, 0];
+// Vertical movement: feetY is the height of the feet above the floor, crouchT runs 0 (standing) to 1 (fully crouched).
+// The jump reaches about 0.8 m, enough to get onto a dining table.
+var GRAVITY = 9.8, JUMP_SPEED = 4.0, CROUCH_DROP = 0.72, feetY = 0, feetV = 0, crouchT = 0, jumpAsked = false, crouchHeld = false;
+// Height of what is under the feet: the floor, or the top of the furniture the player is over and not below.
+function groundAt() {
+  var g = 0;
+  for (var k = 0; k < obstacles.length; k++) {
+    var o = obstacles[k];
+    if (o[6] <= g || o[6] > feetY + 0.02) continue;
+    var dx = pos.x - o[0], dz = pos.z - o[1];
+    if (Math.abs(dx * o[4] + dz * o[5]) <= o[2] && Math.abs(-dx * o[5] + dz * o[4]) <= o[3]) g = o[6];
+  }
+  return g;
+}
+var LOWERED = [[20, 20, 198, 201], [20, 201, 367, 276], [20, 276, 1005, 435], [875, 435, 1005, 560]];
+function ceilingAbove() {
+  var x = pos.x * K, z = pos.z * K;
+  if (z < 270 && x > 742 && x < 935) return 2.2;
+  if (z < 270 && x > 204 && x <= 742) return 2.45;
+  for (var i = 0; i < LOWERED.length; i++) { var r = LOWERED[i]; if (x > r[0] && x < r[2] && z > r[1] && z < r[3]) return 2.42; }
+  return H;
+}
+function eyeHeight() { return Math.min(feetY + EYE - CROUCH_DROP * crouchT, ceilingAbove() - 0.08); }
 function look(dx, dy, k) {
   yaw -= dx * k; pitch -= dy * k;
   pitch = Math.max(-1.45, Math.min(1.45, pitch));
@@ -1325,7 +1477,10 @@ document.addEventListener("keydown", function (e) {
   var arrow = e.code.indexOf("Arrow") === 0;
   if (planning && (e.code === "KeyR" || (arrow && planner.selected() >= 0))) return; // these belong to the selected piece of furniture
   keys[e.code] = true;
+  if (e.code === "Space") jumpAsked = true; // so even a tap shorter than one frame jumps
   if (e.code === "KeyE" && started) toggleDoor();
+  if (e.code === "KeyF") shoot();
+  if (e.code === "KeyP") { openPaint(); return; }
   if (e.code === "KeyM") { showMap = !showMap; mapEl.style.display = showMap ? "" : "none"; }
   if (e.code.indexOf("Arrow") === 0 || e.code === "Space") e.preventDefault();
 });
@@ -1341,7 +1496,7 @@ startEl.addEventListener("touchend", function (e) { e.preventDefault(); start(fa
 document.addEventListener("pointerlockchange", function () { locked = document.pointerLockElement === canvas; });
 var dragging = false, dragMoved = 0;
 canvas.addEventListener("mousedown", function () {
-  if (locked) { toggleDoor(); return; }
+  if (locked) { shoot(); return; }
   dragging = true; dragMoved = 0;
 });
 document.addEventListener("mouseup", function () {
@@ -1378,11 +1533,22 @@ function touchEnd(e) {
   for (var i = 0; i < e.changedTouches.length; i++) {
     var id = e.changedTouches[i].identifier, rec = touchMove && id === touchMove.id ? touchMove : touchLook && id === touchLook.id ? touchLook : null;
     if (!rec) continue;
-    if (rec.moved < 10 && performance.now() - rec.t0 < 300) toggleDoor();
+    if (rec.moved < 10 && performance.now() - rec.t0 < 300) shoot();
     if (rec === touchMove) { touchMove = null; moveVec = [0, 0]; } else touchLook = null;
   }
 }
 canvas.addEventListener("touchend", touchEnd); canvas.addEventListener("touchcancel", touchEnd);
+
+// on-screen buttons for touch screens
+(function () {
+  var j = document.getElementById("btnJump"), c = document.getElementById("btnCrouch");
+  function press(el, fn) {
+    el.addEventListener("touchstart", function (e) { e.preventDefault(); e.stopPropagation(); fn(); }, { passive: false });
+    el.addEventListener("click", fn);
+  }
+  press(j, function () { if (!started) return; jumpAsked = true; });
+  press(c, function () { if (!started) return; crouchHeld = !crouchHeld; c.setAttribute("aria-pressed", crouchHeld); });
+})();
 
 /* ---------- HUD ---------- */
 var NAMES = [["WC", 198, 20, 367, 194], ["Kylpyhuone", 367, 20, 742, 270], ["Sauna", 742, 20, 935, 270], ["Parveke", 1040, 888, 1473, 1188],
@@ -1429,9 +1595,11 @@ function step(dt) {
     if (keys.ArrowLeft) yaw += 1.9 * dt; if (keys.ArrowRight) yaw -= 1.9 * dt;
     f -= moveVec[1]; s += moveVec[0];
   }
+  var crouching = started && (keys.KeyC || crouchHeld);
+  crouchT += Math.sign((crouching ? 1 : 0) - crouchT) * Math.min(Math.abs((crouching ? 1 : 0) - crouchT), dt * 7);
   var len = Math.hypot(f, s);
   if (len > 0) {
-    var speed = (keys.ShiftLeft || keys.ShiftRight ? 4.2 : 2.1) * dt / Math.max(1, len);
+    var speed = (keys.ShiftLeft || keys.ShiftRight ? 4.2 : 2.1) * (1 - 0.55 * crouchT) * dt / Math.max(1, len);
     var fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     pos.x += (fx * f - fz * s) * speed; pos.z += (fz * f + fx * s) * speed;
   }
@@ -1440,12 +1608,21 @@ function step(dt) {
     if (d.t !== target) { d.t += Math.sign(target - d.t) * Math.min(Math.abs(target - d.t), dt * 2.6); setDoor(d); }
   });
   collide();
+  var ground = groundAt();
+  if (started && (keys.Space || jumpAsked) && feetY === ground && feetV === 0) feetV = JUMP_SPEED;
+  jumpAsked = false;
+  if (feetV !== 0 || feetY > ground) {
+    feetY += feetV * dt; feetV -= GRAVITY * dt;
+    var top = ceilingAbove() - 0.08 - (EYE - CROUCH_DROP * crouchT); // highest the feet can be before the head meets the ceiling
+    if (feetV > 0 && feetY > top && top > ground) { feetY = top; feetV = 0; }
+    if (feetY <= ground && feetV <= 0) { feetY = ground; feetV = 0; }
+  }
 }
 var last = performance.now();
 function frame(now) {
   var dt = Math.min(0.1, (now - last) / 1000); last = now;
   step(dt / 2); step(dt / 2);
-  camera.position.set(pos.x, EYE, pos.z); camera.rotation.set(pitch, yaw, 0);
+  camera.position.set(pos.x, eyeHeight(), pos.z); camera.rotation.set(pitch, yaw, 0);
   renderer.render(scene, camera);
   drawHud();
   if (planning) planner.setMe(pos.x * K, pos.z * K, -yaw * 180 / Math.PI);
@@ -1453,18 +1630,59 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+/* ---------- paint dialog ---------- */
+var SWATCHES = ["#f3f2ee", "#e9e2d2", "#d8cbb4", "#c4ae8f", "#e8d38c", "#e7c7bd", "#d39a88", "#b5553d",
+  "#c3cfb9", "#8fa68b", "#5d7a63", "#bfd2da", "#7fa4b6", "#3e6479", "#8b8e92", "#2f3337"];
+var paintDlg = document.getElementById("paint"), swatchBox = document.getElementById("paintSwatches"), crossEl = document.getElementById("cross");
+SWATCHES.forEach(function (c) {
+  var b = document.createElement("button");
+  b.type = "button"; b.className = "sw"; b.style.background = c; b.setAttribute("data-c", c); b.setAttribute("aria-label", "Väri " + c);
+  swatchBox.appendChild(b);
+});
+function setBrush(b) {
+  brush = b;
+  crossEl.className = b === "erase" ? "erase" : b ? "paint" : "";
+  crossEl.style.background = b && b !== "erase" ? b : "";
+  Array.prototype.forEach.call(swatchBox.children, function (el) { el.setAttribute("aria-pressed", el.getAttribute("data-c") === b); });
+  document.getElementById("paintErase").setAttribute("aria-pressed", b === "erase");
+  document.getElementById("paintNone").setAttribute("aria-pressed", b === null);
+  document.getElementById("paintNow").textContent = b === "erase" ? "Kädessä: pyyhin" : b ? "Kädessä: " + b : "Kädessä: ei maalia";
+}
+function closePaint() { if (paintDlg.open) paintDlg.close(); }
+function openPaint() {
+  if (paintDlg.open) return;
+  if (document.exitPointerLock) document.exitPointerLock();
+  keys = {};
+  if (!started) start(false);
+  var all = document.getElementById("paintResetAll"); all.textContent = "Palauta kaikki seinät"; all.removeAttribute("data-armed");
+  paintDlg.showModal();
+}
+swatchBox.addEventListener("click", function (e) { var c = e.target.getAttribute && e.target.getAttribute("data-c"); if (c) { setBrush(c); closePaint(); } });
+document.getElementById("paintUse").addEventListener("click", function () { setBrush(document.getElementById("paintCustom").value.toLowerCase()); closePaint(); });
+document.getElementById("paintErase").addEventListener("click", function () { setBrush("erase"); closePaint(); });
+document.getElementById("paintNone").addEventListener("click", function () { setBrush(null); closePaint(); });
+document.getElementById("paintClose").addEventListener("click", closePaint);
+document.getElementById("paintResetAll").addEventListener("click", function () {
+  if (!this.getAttribute("data-armed")) { this.setAttribute("data-armed", "1"); this.textContent = "Vahvista: palauta kaikki"; return; }
+  painted = {}; Object.keys(units).forEach(applyPaint); savePaint();
+  this.removeAttribute("data-armed"); this.textContent = "Palauta kaikki seinät";
+});
+document.getElementById("paintBtn").addEventListener("click", openPaint);
+setBrush(null);
+
 /* ---------- planner link ---------- */
 document.getElementById("planBtn").addEventListener("click", function () { setPlanning(true); });
 document.getElementById("planClose").addEventListener("click", function () { setPlanning(false); });
 planner.onchange = syncFurniture;
 planner.spawn = function () { return [(pos.x - Math.sin(yaw) * 1.4) * K, (pos.z - Math.cos(yaw) * 1.4) * K]; };
-planner.moveTo = function (px, pz) { pos.x = px / K; pos.z = pz / K; };
+planner.moveTo = function (px, pz) { pos.x = px / K; pos.z = pz / K; feetY = 0; feetV = 0; };
 syncFurniture(planner.items(), planner.selected());
 
 // For scripted screenshots and debugging: place the camera at plan pixels, angles in degrees.
 window.walk = {
-  go: function (px, pz, yawDeg, pitchDeg) { pos.x = px / K; pos.z = pz / K; yaw = (yawDeg || 0) * Math.PI / 180; pitch = (pitchDeg || 0) * Math.PI / 180; start(false); },
-  doors: DOORS, pos: pos, toggleDoor: toggleDoor, setPlanning: setPlanning
+  go: function (px, pz, yawDeg, pitchDeg) { feetY = 0; feetV = 0; pos.x = px / K; pos.z = pz / K; yaw = (yawDeg || 0) * Math.PI / 180; pitch = (pitchDeg || 0) * Math.PI / 180; start(false); },
+  doors: DOORS, pos: pos, toggleDoor: toggleDoor, setPlanning: setPlanning, eye: function () { return camera.position.y; },
+  feet: function () { return feetY; }, shoot: shoot, setBrush: setBrush, painted: function () { return painted; }, units: units
 };
 })();
 </script>
